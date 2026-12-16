@@ -504,15 +504,19 @@ def _norm(text: str) -> str:
     return re.sub(r"( <link>)+$", "", " ".join(text.split()))
 
 
-def _already_posted(poster, me: dict, text: str):
+def _recent(poster, me: dict) -> list:
+    """The account's last 100 posts, newest first."""
+    r = poster._oauth_get(f"https://api.x.com/2/users/{me.get('id')}/tweets?max_results=100")
+    return r.get("data") if isinstance(r.get("data"), list) else []
+
+
+def _already_posted(recent: list, text: str):
     """The id of a recent post of this account with the same text, or None.
 
     A retried task once posted the same post three times (2026-10-29): its
     check failed after each post and each retry posted again. Posting cannot
     be undone, so the poster itself refuses a repeat.
     """
-    r = poster._oauth_get(f"https://api.x.com/2/users/{me.get('id')}/tweets?max_results=20")
-    recent = r.get("data") if isinstance(r.get("data"), list) else []
     want = _norm(text)
     return next((t.get("id") for t in recent if _norm(t.get("text", "")) == want), None)
 
@@ -523,19 +527,25 @@ def main(argv=None) -> int:
         x_poster.py --account datafund --whoami
         x_poster.py --account datafund --recent 10
         x_poster.py --account datafund --post-file post.txt
+        x_poster.py --account datafund --check-file draft.txt
         x_poster.py --account datafund --delete POST_ID
 
     Exit 3: the post's text is already among the account's recent posts;
-    nothing posted, the existing URL printed.
+    nothing posted, the existing URL printed. Exit 5: it repeats the idea or
+    the opening of a recent post (guardrails.similar_post); nothing posted.
     """
     import argparse
     import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from guardrails import similar_post
     ap = argparse.ArgumentParser(description="Post to X as one configured account.")
     ap.add_argument("--account", required=True, help=f"one of {', '.join(ACCOUNT_PREFIXES)}")
     act = ap.add_mutually_exclusive_group(required=True)
     act.add_argument("--whoami", action="store_true", help="print the account's handle (read-only)")
     act.add_argument("--recent", type=int, metavar="N", help="print the account's last N posts (read-only)")
     act.add_argument("--post-file", type=Path, metavar="FILE", help="post FILE's text as one post")
+    act.add_argument("--check-file", type=Path, metavar="FILE",
+                     help="say whether FILE's text repeats a recent post; posts nothing")
     act.add_argument("--delete", metavar="POST_ID", help="delete one of this account's own posts")
     ap.add_argument("--media", action="append", type=Path, metavar="IMAGE",
                     help="attach IMAGE (or one .mp4 video) to the --post-file post (repeatable)")
@@ -555,10 +565,11 @@ def main(argv=None) -> int:
         print(f"unknown account {a.account!r}; known: {', '.join(ACCOUNT_PREFIXES)}", file=sys.stderr)
         return 2
     text = None
-    if a.post_file is not None:
-        text = a.post_file.read_text().strip()
+    source = a.post_file or a.check_file
+    if source is not None:
+        text = source.read_text().strip()
         if not text:
-            print(f"{a.post_file}: empty, nothing posted", file=sys.stderr)
+            print(f"{source}: empty, nothing posted", file=sys.stderr)
             return 2
     try:
         _fill_from_broker(prefix)
@@ -581,9 +592,15 @@ def main(argv=None) -> int:
                 return 1
             poster._oauth_delete(f"https://api.x.com/2/tweets/{a.delete}")
             print(f"deleted: {a.delete}")
-        elif (dup := _already_posted(poster, me, text)):
+        elif (dup := _already_posted(recent := _recent(poster, me), text)):
             print(f"already posted: https://x.com/{handle}/status/{dup}")
             return 3
+        elif (like := similar_post(text, recent)):
+            print(f"too similar to https://x.com/{handle}/status/{like.get('id')}, nothing posted:\n{like['text']}\n"
+                  "Write about something else, with another opening.", file=sys.stderr)
+            return 5
+        elif a.check_file:
+            print("no similar post found; nothing posted")
         elif media:
             r = poster.post_with_media(text, [poster.upload_video(str(m)) if m.suffix.lower() == ".mp4"
                                               else poster.upload_media(str(m)) for m in media])
