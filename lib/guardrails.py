@@ -4,6 +4,7 @@
 Used by both autonomous and human-approved pipelines.
 Loads rules from voice.yaml or manual configuration.
 """
+import html
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -68,6 +69,52 @@ def client_name_violations(text: str) -> List[str]:
         if rx.search(text):
             out.append(f"Names a client from the private denylist (entry {i})")
     return out
+
+
+# Words that say nothing about a post's idea: grammar, and the subjects every
+# post of ours shares. Set on the accounts' own posts, 2026-12-16.
+_COMMON = frozenset("""a about after all also an and any are as at be because been before but by can can't could
+did do does doesn't don't for from had has have he her his how i if in into is isn't it it's its just may might more
+most my never no not now of on one only or other our out over she should so some than that that's the their them then
+there these they this those to two up was we we're were what when where which who why will with would you you're your
+agent agents ai datafund human memories memory plur record records remember remembers swarm""".split())
+SAME_IDEA, SAME_WORDS = 0.4, 3      # share of the shorter post's words, and at least this many
+SAME_OPENING, OPENING_SPAN = 2, 10  # this many of the last ten posts already open with the same two words
+
+
+def _plain(text: str) -> List[str]:
+    text = re.sub(r"https?://\S+|@\w+", " ", html.unescape(text).lower().replace("\u2019", "'"))
+    return re.findall(r"[a-z][a-z']*[a-z]|[a-z]", text)
+
+
+def _idea(text: str) -> set:
+    return {_stem(w) for w in _plain(text) if w not in _COMMON and w.removesuffix("'s") not in _COMMON}
+
+
+def _stem(word: str) -> str:
+    """packed, packing and packs count as one word; crude, English only."""
+    for end in ("'s", "ings", "ing", "ers", "ed", "er", "es", "s", "ly"):
+        if word.endswith(end) and len(word) - len(end) >= 3:
+            word = word[:-len(end)]
+            break
+    return word.rstrip("e") if len(word) > 3 else word
+
+
+def similar_post(text: str, recent: List[dict]) -> Optional[dict]:
+    """The recent post that ``text`` repeats, or None. ``recent`` is newest first, each with a "text".
+
+    Two ways to repeat: the same idea (shared words), or an opening the account
+    has worn out. Replies and reposts are not compared."""
+    own = [p for p in recent if not p.get("text", "").startswith(("@", "RT @"))]
+    idea = _idea(text)
+    for p in own:
+        other = _idea(p["text"])
+        shared = len(idea & other)
+        if shared >= SAME_WORDS and shared / min(len(idea), len(other)) >= SAME_IDEA:
+            return p
+    opening = _plain(text)[:2]
+    same = [p for p in own[:OPENING_SPAN] if len(opening) == 2 and _plain(p["text"])[:2] == opening]
+    return same[0] if len(same) >= SAME_OPENING else None
 
 
 class ClaimNotVerified(ValueError):
