@@ -55,6 +55,8 @@ provides:
 
   commands:
     # Planning
+    - name: communications-plan
+      description: Interactive 3-mode foundations workflow (draft / workshop / update) producing a Communication Plan and verified Claims Register
     - name: campaign-plan
       description: Create/update quarterly campaign strategy
     - name: monthly-plan
@@ -62,6 +64,8 @@ provides:
     - name: brand-positioning
       description: Create BrandScript, Tribe Profile, voice guidelines
     # Content
+    - name: draft-post
+      description: Memory-first post drafting workflow grounded in Communication Plan, Claims Register, voice-enforcer, and named approval
     - name: approve-content
       description: Review and approve pending content drafts
     # Scheduling
