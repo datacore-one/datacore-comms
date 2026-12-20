@@ -296,6 +296,9 @@ def _send_eval_followup(reply_to_msg_id: int, eval_text: str):
 def _miles_argv(cmd: str) -> list:
     """argv running `cmd` as Miles where the fleet roster puts him (dayshift since 2026-10-28)."""
     try:
+        dev_lib = str(Path(os.environ.get("DATACORE_ROOT", os.path.expanduser("~/Data"))) / ".datacore" / "modules" / "dev" / "lib")
+        if dev_lib not in sys.path:
+            sys.path.insert(0, dev_lib)
         import fleet_reach
         return fleet_reach.argv(fleet_reach.place("nightshift"), cmd)
     except Exception:

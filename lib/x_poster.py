@@ -111,7 +111,10 @@ class XPoster:
         if verify_links:
             try:
                 import sys
-                sys.path.insert(0, str(Path(os.environ.get("DATACORE_ROOT", os.path.expanduser("~/Data"))) / ".datacore" / "lib"))
+                _root = Path(os.environ.get("DATACORE_ROOT", os.path.expanduser("~/Data")))
+                for _d in (_root / ".datacore" / "modules" / "dev" / "lib", _root / ".datacore" / "modules" / "research" / "lib", _root / ".datacore" / "lib"):
+                    if _d.is_dir() and str(_d) not in sys.path:
+                        sys.path.insert(0, str(_d))
                 from link_verifier import LinkVerifier
                 self._verifier = LinkVerifier()
             except ImportError:
