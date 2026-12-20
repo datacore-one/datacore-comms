@@ -231,6 +231,8 @@ egress:
     kind: linkedin.post
   - fn: lib/devto_post.py:publish
     kind: social.post
+  - fn: lib/late_api_wrapper.py:_api_request
+    kind: social.post
 
 # Reads, inference, and notifications-to-self. Each POSTs, none publishes.
 exempt:
